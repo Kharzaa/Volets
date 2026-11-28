@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Volets</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --accent: #F2A541; --accent-ink: #1A1206;
+    --bg: #0E1726; --card: #16233A; --card2: #1D2C46; --line: #22324D;
+    --muted: #9FB3CC; --soft: #B9C7D8; --text: #E8EDF5;
+    --ok: #5BD69A; --off: #F28B82; --wait: #F2C94C;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  button { font-family: inherit; cursor: pointer; color: inherit; }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.5; }
+  .hidden { display: none !important; }
+  .wrap { max-width: 440px; margin: 0 auto; padding: 20px 18px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; min-height: 100vh; }
+  .display { font-family: 'Space Grotesk', sans-serif; }
+  .card { background: var(--card); border-radius: 22px; }
+  .muted { color: var(--muted); }
+
+  /* header */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .eyebrow { font-size: 12px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  h1 { margin: 2px 0 0; font-family: 'Space Grotesk', sans-serif; font-size: 28px; font-weight: 700; }
+  .pill { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); background: var(--card); padding: 8px 12px; border-radius: 999px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); }
+  .pill.ok .dot { background: var(--ok); } .pill.off .dot { background: var(--off); }
+
+  /* tabs */
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--card); padding: 4px; border-radius: 14px; }
+  .tab { height: 44px; border: 0; border-radius: 11px; font-size: 15px; font-weight: 600; background: transparent; color: var(--soft); }
+  .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  /* shutter */
+  .hero { padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .window { position: relative; width: 210px; height: 220px; border: 10px solid #2B3D58; border-radius: 14px; background: #4A7FB8; overflow: hidden; }
+  .sun { position: absolute; top: 30px; right: 28px; width: 44px; height: 44px; border-radius: 50%; background: var(--accent); }
+  .hill { position: absolute; bottom: -40px; left: -30px; width: 280px; height: 110px; border-radius: 50%; background: #3E8C6A; }
+  .mv { position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; background: #2B3D58; }
+  .mh { position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; background: #2B3D58; }
+  .shutter { position: absolute; top: 0; left: 0; right: 0; height: 0%; transition: height 0.3s ease;
+             background: repeating-linear-gradient(180deg, #CBD5E2 0px, #CBD5E2 13px, #9AA8BA 13px, #9AA8BA 15px); border-bottom: 4px solid #7D8CA1; }
+  .status { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+  .status-main { font-size: 22px; font-weight: 600; }
+  .status-sub { font-size: 14px; }
+
+  /* commandes */
+  .cmds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .cmd { height: 84px; border: 0; border-radius: 20px; background: var(--card2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 14px; font-weight: 600; }
+
+  .next { padding: 14px 16px; display: flex; align-items: center; gap: 14px; }
+  .icon-box { width: 44px; height: 44px; border-radius: 14px; background: var(--line); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .next-txt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .label-sm { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .chip { font-size: 12px; font-weight: 600; color: var(--accent-ink); background: var(--accent); padding: 6px 10px; border-radius: 999px; }
+
+  /* programmation */
+  .slot { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .slot-head { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+  .slot-head .muted { margin-left: auto; font-size: 13px; font-weight: 400; }
+  .slot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .step { width: 52px; height: 52px; border: 0; border-radius: 16px; background: var(--line); font-size: 24px; flex-shrink: 0; }
+  .time { font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 600; letter-spacing: -0.02em; color: var(--text);
+          background: transparent; border: 0; text-align: center; width: 100%; min-width: 0; color-scheme: dark; padding: 0; }
+  .time::-webkit-calendar-picker-indicator { display: none; }
+  .toggles { padding: 4px 18px; display: flex; flex-direction: column; }
+  .trow { display: flex; align-items: center; gap: 14px; padding: 14px 0; }
+  .trow + .trow { border-top: 1px solid var(--line); }
+  .trow-txt { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .trow-title { font-size: 15px; font-weight: 600; }
+  .trow-sub { font-size: 13px; color: var(--muted); }
+  .switch { width: 52px; height: 32px; border: 0; border-radius: 16px; padding: 3px; display: flex; justify-content: flex-start; background: #33445F; flex-shrink: 0; transition: background 0.2s; }
+  .switch span { width: 26px; height: 26px; border-radius: 50%; background: #FFFFFF; }
+  .switch[aria-pressed="true"] { justify-content: flex-end; background: var(--accent); }
+  .today { font-size: 13px; color: var(--soft); text-align: center; }
+
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); padding-top: 8px; }
+  .link { background: none; border: 0; padding: 6px 0; font-size: 12px; color: var(--muted); text-decoration: underline; }
+
+  .stale .cmd, .stale .step, .stale .switch, .stale .time { opacity: 0.45; }
+
+  /* login */
+  .login { justify-content: center; }
+  .login-card { padding: 28px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .login-card p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--soft); }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; height: 50px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 17px; padding: 0 14px; }
+  .primary { height: 52px; border: 0; border-radius: 16px; background: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 600; }
+  .err { color: var(--off); font-size: 14px; min-height: 20px; margin: 0; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+           background: #F4F6FA; color: #0E1726; font-size: 14px; font-weight: 600; padding: 12px 18px; border-radius: 14px; transition: all 0.25s; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+
+<!-- ============================== CONNEXION ============================== -->
+<div id="login" class="wrap login hidden">
+  <div class="card login-card">
+    <div class="icon-box" style="width:56px;height:56px;border-radius:18px">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path><path d="M9 14h6"></path><path d="M9 17h6"></path></svg>
+    </div>
+    <h1>Volets</h1>
+    <p>Entrez le code d'accès. Il sera mémorisé sur votre compte Telegram, vous n'aurez à le saisir qu'une fois.</p>
+    <div class="field">
+      <label for="code">Code d'accès</label>
+      <input id="code" type="password" autocomplete="current-password" enterkeyhint="go">
+    </div>
+    <button id="loginBtn" class="primary">Se connecter</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </div>
+</div>
+
+<!-- ============================== APPLICATION ============================== -->
+<div id="app" class="wrap hidden">
+
+  <div class="head">
+    <div>
+      <div class="eyebrow" id="house">Maison</div>
+      <h1>Volets</h1>
+    </div>
+    <span id="pill" class="pill" aria-live="polite"><span class="dot"></span><span id="pillTxt">Connexion…</span></span>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tabCtrl" aria-selected="true">Commande</button>
+    <button class="tab" role="tab" id="tabSched" aria-selected="false">Programmation</button>
+  </div>
+
+  <!-- ---------- Commande ---------- -->
+  <div id="panelCtrl" style="display:flex;flex-direction:column;gap:16px">
+    <div class="card hero">
+      <div class="window" aria-hidden="true">
+        <div class="sun"></div><div class="hill"></div><div class="mv"></div><div class="mh"></div>
+        <div class="shutter" id="shutter"></div>
+      </div>
+      <div class="status" aria-live="polite">
+        <span class="status-main display" id="statusMain">En attente du boîtier…</span>
+        <span class="status-sub muted" id="statusSub">&nbsp;</span>
+      </div>
+    </div>
+
+    <div class="cmds">
+      <button class="cmd" id="btnUp">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"></path><path d="M5 12l7-7 7 7"></path></svg>
+        Monter
+      </button>
+      <button class="cmd" id="btnStop">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#E8EDF5" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
+        Stop
+      </button>
+      <button class="cmd" id="btnDown">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M19 12l-7 7-7-7"></path></svg>
+        Descendre
+      </button>
+    </div>
+
+    <div class="card next">
+      <div class="icon-box">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      </div>
+      <div class="next-txt">
+        <span class="label-sm">Prochaine action</span>
+        <span id="nextTxt" style="font-size:16px;font-weight:600">—</span>
+      </div>
+      <span class="chip hidden" id="vacChip">Vacances</span>
+    </div>
+  </div>
+
+  <!-- ---------- Programmation ---------- -->
+  <div id="panelSched" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+    <div class="card slot">
+      <div class="slot-head">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 18h16"></path><path d="M7 18a5 5 0 0 1 10 0"></path><path d="M12 4v3"></path><path d="M5 8l1.5 1.5"></path><path d="M19 8l-1.5 1.5"></path></svg>
+        Montée <span class="muted">chaque matin</span>
+      </div>
+      <div class="slot-row">
+        <button class="step" id="upMinus" aria-label="Montée 15 minutes plus tôt">−</button>
+        <input class="time" id="upTime" type="time" aria-label="Heure de montée" value="08:15">
+        <button class="step" id="upPlus" aria-label="Montée 15 minutes plus tard">+</button>
+      </div>
+    </div>
+
+    <div class="card slot">
+      <div class="slot-head">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 18h16"></path><path d="M7 18a5 5 0 0 1 10 0"></path><path d="M12 10V4"></path><path d="M9 7l3 3 3-3"></path></svg>
+        Descente <span class="muted">chaque soir</span>
+      </div>
+      <div class="slot-row">
+        <button class="step" id="downMinus" aria-label="Descente 15 minutes plus tôt">−</button>
+        <input class="time" id="downTime" type="time" aria-label="Heure de descente" value="21:30">
+        <button class="step" id="downPlus" aria-label="Descente 15 minutes plus tard">+</button>
+      </div>
+    </div>
+
+    <div class="card toggles">
+      <div class="trow">
+        <div class="trow-txt">
+          <span class="trow-title">Programmation automatique</span>
+          <span class="trow-sub">Les volets suivent les horaires</span>
+        </div>
+        <button class="switch" id="swAuto" aria-label="Programmation automatique" aria-pressed="true"><span></span></button>
+      </div>
+      <div class="trow">
+        <div class="trow-txt">
+          <span class="trow-title">Mode vacances</span>
+          <span class="trow-sub" id="vacSub">Heures décalées de ±20 min chaque jour pour simuler une présence</span>
+        </div>
+        <button class="switch" id="swVac" aria-label="Mode vacances" aria-pressed="false"><span></span></button>
+      </div>
+    </div>
+
+    <span class="today hidden" id="today"></span>
+  </div>
+
+  <div class="foot">
+    <span id="devTime">Heure du boîtier : --:--</span>
+    <button class="link" id="logout">Changer le code d'accès</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ======================= CONFIGURATION ======================= */
+const CONFIG = {
+  // EMQX Serverless : wss://<Address>:8084/mqtt
+  brokerUrl: "wss://kf1e69e1.ala.eu-central-1.emqxsl.com:8084/mqtt",
+  // Identifiant MQTT réservé à l'app (le mot de passe = "code d'accès", jamais écrit ici)
+  username: "app-volets",
+  // Même valeur que TOPIC_BASE dans le firmware
+  topicBase: "volets/x8v1i3imif",
+  houseName: "Maison",
+  accent: "#F2A541"
+};
+/* ============================================================= */
+
+const T = {
+  cmd: CONFIG.topicBase + "/cmd",
+  config: CONFIG.topicBase + "/config",
+  state: CONFIG.topicBase + "/state",
+  status: CONFIG.topicBase + "/status"
+};
+const STORE_KEY = "volets_code";
+const tg = window.Telegram && window.Telegram.WebApp;
+const $ = (id) => document.getElementById(id);
+
+let client = null;
+let state = null;        // dernier état reçu du boîtier
+let online = null;       // true / false / null (inconnu)
+let pending = {};        // réglages modifiés localement, pas encore confirmés
+let cfgTimer = null, moveTimer = null, toastTimer = null, loginTimer = null;
+
+/* ---------------- Telegram ---------------- */
+if (tg) {
+  try { tg.ready(); tg.expand(); } catch (e) {}
+  try { tg.setHeaderColor("#0E1726"); tg.setBackgroundColor("#0E1726"); } catch (e) {}
+}
+document.documentElement.style.setProperty("--accent", CONFIG.accent);
+$("house").textContent = CONFIG.houseName;
+
+function haptic(kind) {
+  try {
+    if (kind === "success" || kind === "error") tg.HapticFeedback.notificationOccurred(kind);
+    else if (kind === "select") tg.HapticFeedback.selectionChanged();
+    else tg.HapticFeedback.impactOccurred(kind || "medium");
+  } catch (e) {}
+}
+
+/* ---------------- stockage du code ---------------- */
+function cloudOk() {
+  return tg && tg.initData && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast("6.9");
+}
+function storeGet(cb) {
+  if (cloudOk()) tg.CloudStorage.getItem(STORE_KEY, (err, v) => cb(err ? null : (v || null)));
+  else { try { cb(localStorage.getItem(STORE_KEY)); } catch (e) { cb(null); } }
+}
+function storeSet(v) {
+  if (cloudOk()) tg.CloudStorage.setItem(STORE_KEY, v, () => {});
+  else { try { localStorage.setItem(STORE_KEY, v); } catch (e) {} }
+}
+function storeDel() {
+  if (cloudOk()) tg.CloudStorage.removeItem(STORE_KEY, () => {});
+  else { try { localStorage.removeItem(STORE_KEY); } catch (e) {} }
+}
+
+/* ---------------- utilitaires ---------------- */
+function fmt(m) {
+  m = ((m % 1440) + 1440) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+}
+function parseTime(v) {
+  const p = /^(\d{1,2}):(\d{2})$/.exec(v || "");
+  if (!p) return null;
+  const h = +p[1], m = +p[2];
+  return h < 24 && m < 60 ? h * 60 + m : null;
+}
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+/* ---------------- écrans ---------------- */
+function showLogin(err) {
+  $("app").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  $("loginErr").textContent = err || "";
+  $("loginBtn").disabled = false;
+}
+function showApp() {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+}
+
+/* ---------------- MQTT ---------------- */
+function connect(code, fromStore) {
+  if (client) { try { client.end(true); } catch (e) {} }
+  online = null;
+  updatePill();
+  $("loginBtn").disabled = true;
+
+  client = mqtt.connect(CONFIG.brokerUrl, {
+    username: CONFIG.username,
+    password: code,
+    clientId: "app-" + Math.random().toString(16).slice(2, 10),
+    protocolVersion: 4,
+    clean: true,
+    reconnectPeriod: 3000,
+    connectTimeout: 10000
+  });
+
+  clearTimeout(loginTimer);
+  if (!fromStore) {
+    loginTimer = setTimeout(() => {
+      if (client && !client.connected) {
+        client.end(true); client = null;
+        showLogin("Impossible de joindre le serveur. Vérifiez la connexion internet.");
+      }
+    }, 12000);
+  }
+
+  client.on("connect", () => {
+    clearTimeout(loginTimer);
+    storeSet(code);
+    showApp();
+    client.subscribe([T.state, T.status], { qos: 1 });
+    updatePill();
+  });
+
+  client.on("message", (topic, buf) => {
+    const txt = buf.toString();
+    if (topic === T.status) {
+      online = txt === "online";
+      updatePill();
+    } else if (topic === T.state) {
+      try {
+        state = JSON.parse(txt);
+        state._rx = Date.now();
+        // un réglage confirmé par le boîtier n'est plus "en attente"
+        for (const k of Object.keys(pending)) if (state[k] === pending[k]) delete pending[k];
+        renderShutter();
+        render();
+      } catch (e) {}
+    }
+  });
+
+  client.on("error", (err) => {
+    const auth = err && (err.code === 4 || err.code === 5 || /auth/i.test(err.message || ""));
+    if (auth) {
+      clearTimeout(loginTimer);
+      try { client.end(true); } catch (e) {}
+      client = null;
+      storeDel();
+      showLogin("Code d'accès incorrect.");
+      haptic("error");
+    }
+  });
+  client.on("offline", updatePill);
+  client.on("reconnect", updatePill);
+  client.on("close", updatePill);
+}
+
+function updatePill() {
+  const pill = $("pill"), txt = $("pillTxt");
+  pill.classList.remove("ok", "off");
+  let stale = true;
+  if (!client || !client.connected)  txt.textContent = "Connexion…";
+  else if (online === true)          { pill.classList.add("ok");  txt.textContent = "Boîtier en ligne"; stale = false; }
+  else if (online === false)         { pill.classList.add("off"); txt.textContent = "Boîtier hors ligne"; }
+  else                               txt.textContent = "Recherche du boîtier…";
+  $("app").classList.toggle("stale", stale);
+}
+
+function canSend() {
+  if (!client || !client.connected) { toast("Pas de connexion au serveur"); haptic("error"); return false; }
+  if (online === false)            { toast("Le boîtier est hors ligne");   haptic("error"); return false; }
+  return true;
+}
+
+function sendCmd(cmd) {
+  if (!canSend()) return;
+  client.publish(T.cmd, cmd, { qos: 1 });
+  haptic("medium");
+  toast({ up: "Montée envoyée", down: "Descente envoyée", stop: "Stop envoyé" }[cmd]);
+}
+
+function sendConfig(partial) {
+  if (!canSend()) { render(); return; }
+  Object.assign(pending, partial);
+  haptic("select");
+  render();
+  clearTimeout(cfgTimer);
+  cfgTimer = setTimeout(() => {
+    client.publish(T.config, JSON.stringify(pending), { qos: 1 });
+  }, 500);
+}
+
+/* ---------------- rendu ---------------- */
+function val(k) { return k in pending ? pending[k] : (state ? state[k] : undefined); }
+
+function renderShutter() {
+  if (!state) return;
+  const el = $("shutter");
+  const travel = state.travel || 20;
+  clearTimeout(moveTimer);
+
+  if (state.dir) {
+    // temps écoulé depuis la publication (corrige le retard de réception)
+    let lag = state.ts ? state._rx / 1000 - state.ts : 0;
+    if (!(lag >= 0 && lag < 60)) lag = 0;
+    const elapsed = (Date.now() - state._rx) / 1000 + lag;
+    const remain = Math.max(0, (state.remain || 0) - elapsed);
+    const target = state.dir > 0 ? 100 : 0;
+    const cur = target - state.dir * (remain / travel) * 100;
+
+    el.style.transition = "none";
+    el.style.height = (100 - cur) + "%";
+    void el.offsetHeight;                      // force le navigateur à appliquer la position
+    if (remain > 0) {
+      el.style.transition = "height " + remain + "s linear";
+      el.style.height = (100 - target) + "%";
+      moveTimer = setTimeout(() => {
+        state.dir = 0; state.pos = target; state.remain = 0;
+        render();
+      }, remain * 1000 + 300);
+    } else {
+      state.dir = 0; state.pos = target;
+    }
+  } else {
+    el.style.transition = "height 0.3s ease";
+    el.style.height = (100 - state.pos) + "%";
+  }
+}
+
+function render() {
+  if (!state) return;
+  const s = state;
+
+  // statut
+  let main;
+  if (s.dir > 0)        main = "Montée en cours…";
+  else if (s.dir < 0)   main = "Descente en cours…";
+  else if (s.pos >= 99) main = "Volets ouverts";
+  else if (s.pos <= 1)  main = "Volets fermés";
+  else                  main = "Ouverts à environ " + Math.round(s.pos / 5) * 5 + " %";
+  $("statusMain").textContent = main;
+
+  const names = { up: "Montée", down: "Descente", stop: "Stop" };
+  $("statusSub").textContent = s.last && s.last !== "none"
+    ? "Dernière commande · " + names[s.last] + " " + s.lastTime + (s.lastAuto ? " (auto)" : "")
+    : "Position estimée";
+
+  // prochaine action
+  let next;
+  if (!val("auto"))          next = "Programmation en pause";
+  else if (s.next === "up")  next = "Montée " + (s.nextTomorrow ? "demain " : "") + "à " + fmt(s.nextAt);
+  else if (s.next === "down") next = "Descente à " + fmt(s.nextAt);
+  else                       next = "—";
+  $("nextTxt").textContent = next;
+  $("vacChip").classList.toggle("hidden", !val("vac"));
+
+  // programmation (on ne touche pas au champ en cours d'édition)
+  const up = val("up"), down = val("down");
+  if (document.activeElement !== $("upTime"))   $("upTime").value = fmt(up);
+  if (document.activeElement !== $("downTime")) $("downTime").value = fmt(down);
+  $("swAuto").setAttribute("aria-pressed", val("auto") ? "true" : "false");
+  $("swVac").setAttribute("aria-pressed", val("vac") ? "true" : "false");
+  if (s.vacRange) $("vacSub").textContent = "Heures décalées de ±" + s.vacRange + " min chaque jour pour simuler une présence";
+
+  const showToday = val("vac") && val("auto") && !("up" in pending) && !("down" in pending) && !("vac" in pending);
+  $("today").classList.toggle("hidden", !showToday);
+  if (showToday) $("today").textContent = "Aujourd'hui : montée " + fmt(s.upToday) + " · descente " + fmt(s.downToday);
+
+  $("devTime").textContent = "Heure du boîtier : " + (s.now || "--:--");
+}
+
+/* ---------------- événements ---------------- */
+function selectTab(sched) {
+  $("tabCtrl").setAttribute("aria-selected", sched ? "false" : "true");
+  $("tabSched").setAttribute("aria-selected", sched ? "true" : "false");
+  $("panelCtrl").classList.toggle("hidden", sched);
+  $("panelSched").classList.toggle("hidden", !sched);
+  haptic("select");
+}
+$("tabCtrl").onclick  = () => selectTab(false);
+$("tabSched").onclick = () => selectTab(true);
+
+$("btnUp").onclick   = () => sendCmd("up");
+$("btnStop").onclick = () => sendCmd("stop");
+$("btnDown").onclick = () => sendCmd("down");
+
+function shift(key, delta) {
+  if (!state) return;
+  sendConfig({ [key]: (((val(key) + delta) % 1440) + 1440) % 1440 });
+}
+$("upMinus").onclick   = () => shift("up", -15);
+$("upPlus").onclick    = () => shift("up", 15);
+$("downMinus").onclick = () => shift("down", -15);
+$("downPlus").onclick  = () => shift("down", 15);
+
+$("upTime").onchange   = (e) => { const m = parseTime(e.target.value); if (m !== null) sendConfig({ up: m }); };
+$("downTime").onchange = (e) => { const m = parseTime(e.target.value); if (m !== null) sendConfig({ down: m }); };
+
+$("swAuto").onclick = () => { if (state) sendConfig({ auto: !val("auto") }); };
+$("swVac").onclick  = () => { if (state) sendConfig({ vac: !val("vac") }); };
+
+$("loginBtn").onclick = () => {
+  const code = $("code").value.trim();
+  if (!code) { $("loginErr").textContent = "Saisissez le code d'accès."; return; }
+  $("loginErr").textContent = "";
+  connect(code, false);
+};
+$("code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("loginBtn").click(); });
+
+$("logout").onclick = () => {
+  storeDel();
+  if (client) { try { client.end(true); } catch (e) {} client = null; }
+  state = null; pending = {};
+  $("code").value = "";
+  showLogin("");
+};
+
+/* ---------------- démarrage ---------------- */
+storeGet((code) => {
+  if (code) { showApp(); connect(code, true); }
+  else showLogin("");
+});
+</script>
+</body>
+</html>
